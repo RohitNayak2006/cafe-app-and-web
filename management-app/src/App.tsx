@@ -11,6 +11,7 @@ import {
   AlertCircle,
   X,
   Coffee,
+  Gift,
 } from 'lucide-react';
 import { AppProvider, useApp } from './context/AppContext';
 import { LoginScreen } from './components/LoginScreen';
@@ -19,6 +20,7 @@ import { LiveOrdersView } from './components/LiveOrdersView';
 import { PaymentsView } from './components/PaymentsView';
 import { RequestsComplaintsView } from './components/RequestsComplaintsView';
 import { MenuManagerView } from './components/MenuManagerView';
+import { OffersWinbackView } from './components/OffersWinbackView';
 import { TablesQrView } from './components/TablesQrView';
 import { DailySalesView } from './components/DailySalesView';
 import { SettingsView } from './components/SettingsView';
@@ -29,13 +31,14 @@ const NAV_ITEMS: { key: AppTab; label: string; icon: React.ReactNode; roles: Sta
   { key: 'requests', label: 'Requests', icon: <BellRing className="w-5 h-5" />, roles: ['owner', 'waiter'] },
   { key: 'payments', label: 'Payments', icon: <CreditCard className="w-5 h-5" />, roles: ['owner', 'waiter'] },
   { key: 'menu', label: 'Menu', icon: <UtensilsCrossed className="w-5 h-5" />, roles: ['owner'] },
+  { key: 'offers', label: 'Offers', icon: <Gift className="w-5 h-5" />, roles: ['owner'] },
   { key: 'tables', label: 'QR Codes', icon: <QrCode className="w-5 h-5" />, roles: ['owner', 'waiter'] },
   { key: 'sales', label: 'Sales', icon: <BarChart3 className="w-5 h-5" />, roles: ['owner'] },
   { key: 'settings', label: 'Settings', icon: <Settings className="w-5 h-5" />, roles: ['owner'] },
 ];
 
 const DashboardShell: React.FC = () => {
-  const { staff, needsPasswordReset, restaurant, orders, requests, complaints, signOut, error, clearError, isDemoMode } = useApp();
+  const { staff, needsPasswordReset, restaurant, orders, requests, complaints, customers, signOut, error, clearError, isDemoMode } = useApp();
   const allowedTabs = useMemo(
     () => NAV_ITEMS.filter((item) => staff && item.roles.includes(staff.role)),
     [staff]
@@ -50,10 +53,14 @@ const DashboardShell: React.FC = () => {
   const newOrderBadge = orders.filter((o) => o.status === 'received').length;
   const openReqBadge =
     requests.filter((r) => r.status === 'open').length + complaints.filter((c) => c.status !== 'resolved').length;
+  const winbackBadge = customers.filter(
+    (c) => c.visit_count >= 2 && c.days_since_last_visit >= 3 && c.days_since_last_visit <= 5
+  ).length;
 
   const badgeFor = (key: AppTab) => {
     if (key === 'orders') return newOrderBadge;
     if (key === 'requests') return openReqBadge;
+    if (key === 'offers') return winbackBadge;
     return 0;
   };
 
@@ -165,6 +172,7 @@ const DashboardShell: React.FC = () => {
           {currentTab === 'requests' && <RequestsComplaintsView />}
           {currentTab === 'payments' && <PaymentsView />}
           {currentTab === 'menu' && <MenuManagerView />}
+          {currentTab === 'offers' && <OffersWinbackView />}
           {currentTab === 'tables' && <TablesQrView />}
           {currentTab === 'sales' && <DailySalesView />}
           {currentTab === 'settings' && <SettingsView />}

@@ -2,8 +2,11 @@ import type {
   CafeTable,
   Complaint,
   MenuItem,
+  Offer,
   Order,
+  PrivacyPolicy,
   Restaurant,
+  RestaurantCustomer,
   ServiceRequest,
   StaffMember,
 } from '../types';
@@ -241,3 +244,112 @@ export const initialComplaints: Complaint[] = [
     created_at: minsAgo(6),
   },
 ];
+
+const daysAgo = (d: number) => new Date(now - d * 86400000).toISOString();
+
+export const initialOffers: Offer[] = [
+  {
+    id: 'off-1',
+    restaurant_id: BOCCA_RESTAURANT_ID,
+    title: 'Evening Coffee & Bake Treat',
+    description: 'Enjoy 15% off on cold coffee, cappuccino, and baked desserts on orders above ₹300.',
+    coupon_code: 'BOCCAEVE15',
+    discount_percent: 15,
+    min_order_amount: 300,
+    display_style: 'corner_toast',
+    banner_color: '#5C3A21',
+    text_color: '#FFFFFF',
+    whatsapp_message_template:
+      'Hi {name}! We have a warm treat waiting for you at {cafe} — {offer}. Use code {code} for {discount}% off (min ₹{min_order}). See you at your favourite table!',
+    show_on_customer_web: true,
+    active: true,
+    valid_from: daysAgo(1),
+    valid_until: null,
+    created_at: daysAgo(1),
+  },
+];
+
+export const initialCustomers: RestaurantCustomer[] = [
+  {
+    customer_id: 'cust-1',
+    name: 'Ananya Swain',
+    phone: '+919861001122',
+    email: 'ananya@example.com',
+    whatsapp_number: '+919861001122',
+    whatsapp_marketing_opt_in: true,
+    privacy_policy_accepted_at: daysAgo(12),
+    visit_count: 5,
+    total_spent: 3420,
+    last_order_at: daysAgo(4),
+    days_since_last_visit: 4,
+    last_reminder_sent_at: null,
+  },
+  {
+    customer_id: 'cust-2',
+    name: 'Debasis Behera',
+    phone: '+919437002233',
+    email: 'debasis@example.com',
+    whatsapp_number: '+919437002233',
+    whatsapp_marketing_opt_in: true,
+    privacy_policy_accepted_at: daysAgo(20),
+    visit_count: 3,
+    total_spent: 1890,
+    last_order_at: daysAgo(3),
+    days_since_last_visit: 3,
+    last_reminder_sent_at: null,
+  },
+  {
+    customer_id: 'cust-3',
+    name: 'Soham Nayak',
+    phone: '+919937003344',
+    email: 'soham@example.com',
+    whatsapp_number: '+919937003344',
+    whatsapp_marketing_opt_in: true,
+    privacy_policy_accepted_at: daysAgo(5),
+    visit_count: 2,
+    total_spent: 980,
+    last_order_at: daysAgo(1),
+    days_since_last_visit: 1,
+    last_reminder_sent_at: null,
+  },
+];
+
+export const initialPrivacyPolicy: PrivacyPolicy = {
+  restaurant_id: BOCCA_RESTAURANT_ID,
+  version: '1.0',
+  title: 'Bocca Cafe — Privacy Policy & Data Protection Notice',
+  effective_date: '2026-12-24',
+  content_markdown: `# Privacy Policy & Data Protection Notice
+
+**Effective Date:** December 2026
+**Store:** Bocca Cafe, Plot 12, Janpath, Kharvela Nagar, Bhubaneswar, Odisha 751001
+
+We value your privacy and handle your personal data responsibly in line with India's **Digital Personal Data Protection (DPDP) Act, 2023**.
+
+## 1. Information We Collect
+- **Contact Details:** Full name, mobile phone number, and verified email address (used for OTP sign-in and digital bills).
+- **Optional WhatsApp Number:** Only if you choose to share it for welcome coupons, special cafe offers, or polite visit reminders.
+- **Order & Support Records:** Table number, items ordered, kitchen notes, order totals, bills, waiter requests, and order-linked complaints.
+
+## 2. How We Use Your Information
+- Prepare and serve your table orders accurately.
+- Verify your identity using passwordless Email OTP.
+- Save digital bills in your account and resolve order feedback or complaints.
+- Apply one-time welcome coupons fairly (preventing duplicate claims on the same WhatsApp number).
+- Send occasional cafe offers or polite reminders **only if you share your WhatsApp number and consent**.
+
+## 3. Payment Security
+- We **never** store your card numbers, CVV, or UPI PIN.
+- Cash and physical card payments are settled directly at your table by cafe staff.
+
+## 4. Data Sharing & Protection
+- We **never sell or rent** your personal information to third parties or ad networks.
+- Access to order and customer records is strictly restricted to authorized Bocca Cafe staff protected by database Row Level Security.
+
+## 5. Your Rights & Choices
+- **Opt Out Anytime:** Reply **STOP** on WhatsApp or remove your WhatsApp number in your Account settings to stop receiving offers and reminders.
+- **Access, Correction & Deletion:** Update your profile anytime in Account Management, or ask our cafe manager / email us to request deletion of your personal data (except bills required for tax/accounting compliance).
+
+## 6. Contact Us
+For privacy questions or data deletion requests, speak with the Bocca Cafe Manager at **Plot 12, Janpath, Kharvela Nagar, Bhubaneswar** or call **+91 674 253 1013**.`,
+};

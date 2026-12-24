@@ -3,10 +3,14 @@ import type {
   CafeTable,
   Complaint,
   MenuItem,
+  Offer,
+  OfferDispatch,
   Order,
   OrderStatus,
   PaymentMethod,
+  PrivacyPolicy,
   Restaurant,
+  RestaurantCustomer,
   ServiceRequest,
   StaffMember,
   StaffRole,
@@ -14,8 +18,11 @@ import type {
 import {
   demoStaffAccounts,
   initialComplaints,
+  initialCustomers,
   initialMenuItems,
+  initialOffers,
   initialOrders,
+  initialPrivacyPolicy,
   initialRequests,
   initialRestaurant,
   initialTables,
@@ -32,6 +39,10 @@ interface DemoSnapshot {
   orders: Order[];
   requests: ServiceRequest[];
   complaints: Complaint[];
+  offers: Offer[];
+  dispatches: OfferDispatch[];
+  customers: RestaurantCustomer[];
+  privacyPolicy: PrivacyPolicy;
 }
 
 interface AppContextValue {
@@ -47,6 +58,10 @@ interface AppContextValue {
   orders: Order[];
   requests: ServiceRequest[];
   complaints: Complaint[];
+  offers: Offer[];
+  dispatches: OfferDispatch[];
+  customers: RestaurantCustomer[];
+  privacyPolicy: PrivacyPolicy;
   soundEnabled: boolean;
   setSoundEnabled: (v: boolean) => void;
   signInWithPassword: (email: string, password: string) => Promise<void>;
@@ -68,6 +83,19 @@ interface AppContextValue {
   addTable: (tableNumber: string, label: string, capacity: number) => Promise<void>;
   deleteTable: (id: string) => Promise<void>;
   updateRestaurantSettings: (patch: Partial<Restaurant>) => Promise<void>;
+  saveOffer: (offer: Omit<Offer, 'id' | 'restaurant_id' | 'created_at' | 'valid_from'> & { id?: string }) => Promise<void>;
+  deleteOffer: (id: string) => Promise<void>;
+  toggleOfferActive: (id: string) => Promise<void>;
+  logOfferDispatch: (payload: {
+    offer_id: string | null;
+    customer_id: string;
+    whatsapp_number: string;
+    dispatch_type: 'offer' | 'winback_reminder';
+    coupon_code: string | null;
+    message_text: string;
+  }) => Promise<void>;
+  savePrivacyPolicy: (patch: Pick<PrivacyPolicy, 'title' | 'version' | 'content_markdown' | 'effective_date'>) => Promise<void>;
+  refreshCustomers: () => Promise<void>;
 }
 
 const AppContext = createContext<AppContextValue | null>(null);
@@ -88,6 +116,10 @@ function loadDemoSnapshot(): DemoSnapshot {
     orders: initialOrders,
     requests: initialRequests,
     complaints: initialComplaints,
+    offers: initialOffers,
+    dispatches: [],
+    customers: initialCustomers,
+    privacyPolicy: initialPrivacyPolicy,
   };
 }
 
@@ -113,6 +145,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [orders, setOrders] = useState<Order[]>(initialDemo?.orders || initialOrders);
   const [requests, setRequests] = useState<ServiceRequest[]>(initialDemo?.requests || initialRequests);
   const [complaints, setComplaints] = useState<Complaint[]>(initialDemo?.complaints || initialComplaints);
+  const [offers, setOffers] = useState<Offer[]>(initialDemo?.offers || initialOffers);
+  const [dispatches, setDispatches] = useState<OfferDispatch[]>(initialDemo?.dispatches || []);
+  const [customers, setCustomers] = useState<RestaurantCustomer[]>(initialDemo?.customers || initialCustomers);
+  const [privacyPolicy, setPrivacyPolicy] = useState<PrivacyPolicy>(
+    initialDemo?.privacyPolicy || initialPrivacyPolicy
+  );
 
   // Sync brand colours dynamically to CSS variables
   useEffect(() => {
@@ -130,19 +168,30 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   useEffect(() => {
     if (!isDemoMode) return;
     try {
-      const snap: DemoSnapshot = { restaurant, tables, menuItems, orders, requests, complaints };
+      const snap: DemoSnapshot = {
+        restaurant,
+        tables,
+        menuItems,
+        orders,
+        requests,
+        complaints,
+        offers,
+        dispatches,
+        customers,
+        privacyPolicy,
+      };
       localStorage.setItem(DEMO_STORAGE_KEY, JSON.stringify(snap));
     } catch {
       // Ignore storage quota errors
     }
-  }, [isDemoMode, restaurant, tables, menuItems, orders, requests, complaints]);
+  }, [isDemoMode, restaurant, tables, menuItems, orders, requests, complaints, offers, dispatches, customers, privacyPolicy]);
 
   const loadSupabaseRestaurantData = useCallback(async (restaurantId: string) => {
     if (!supabase) return;
     setLoading(true);
     setError(null);
     try {
-      const [restRes, tblRes, menuRes, ordRes, reqRes, cmpRes] = await Promise.all([
+      const [restRes, tblRes, menuRes, ordRes, reqRes, cmpRes, offRes, dispRes, polRes, custRes] = await Promise.all([
         supabase.from('restaurants').select('*').eq('id', restaurantId).single(),
         supabase.from('tables').select('*').eq('restaurant_id', restaurantId).order('table_number'),
         supabase
@@ -169,6 +218,23 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           .eq('restaurant_id', restaurantId)
           .order('created_at', { ascending: false })
           .limit(100),
+        supabase
+          .from('offers')
+          .select('*')
+          .eq('restaurant_id', restaurantId)
+          .order('created_at', { ascending: false }),
+        supabase
+          .from('offer_dispatches')
+          .select('*')
+          .eq('restaurant_id', restaurantId)
+          .order('created_at', { ascending: false })
+          .limit(200),
+        supabase
+          .from('privacy_policies')
+          .select('*')
+          .eq('restaurant_id', restaurantId)
+          .maybeSingle(),
+        supabase.rpc('get_restaurant_customers', { p_restaurant_id: restaurantId }),
       ]);
 
       if (restRes.error) throw restRes.error;
@@ -196,6 +262,31 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           order_number: (row.orders as { order_number?: string } | null)?.order_number || undefined,
         }))
       );
+      if (!offRes.error && offRes.data) {
+        setOffers(
+          (offRes.data as Offer[]).map((o) => ({
+            ...o,
+            discount_percent: Number(o.discount_percent),
+            min_order_amount: Number(o.min_order_amount),
+          }))
+        );
+      }
+      if (!dispRes.error && dispRes.data) {
+        setDispatches(dispRes.data as OfferDispatch[]);
+      }
+      if (!polRes.error && polRes.data) {
+        setPrivacyPolicy(polRes.data as PrivacyPolicy);
+      }
+      if (!custRes.error && custRes.data) {
+        setCustomers(
+          (custRes.data as RestaurantCustomer[]).map((c) => ({
+            ...c,
+            visit_count: Number(c.visit_count),
+            total_spent: Number(c.total_spent),
+            days_since_last_visit: Number(c.days_since_last_visit),
+          }))
+        );
+      }
     } catch (err) {
       setError(formatError(err, 'Check your Supabase connection and RLS policies, then refresh.'));
     } finally {
@@ -266,6 +357,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'complaints', filter: `restaurant_id=eq.${staff.restaurant_id}` },
+        () => {
+          void loadSupabaseRestaurantData(staff.restaurant_id);
+        }
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'offers', filter: `restaurant_id=eq.${staff.restaurant_id}` },
         () => {
           void loadSupabaseRestaurantData(staff.restaurant_id);
         }
@@ -781,6 +879,242 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setRestaurant((prev) => ({ ...prev, ...patch }));
   };
 
+  const refreshCustomers = async () => {
+    if (!supabase || !staff) return;
+    const { data, error: err } = await supabase.rpc('get_restaurant_customers', {
+      p_restaurant_id: staff.restaurant_id,
+    });
+    if (err) {
+      setError(formatError(err, 'Could not refresh customer visit data.'));
+      return;
+    }
+    setCustomers(
+      ((data || []) as RestaurantCustomer[]).map((c) => ({
+        ...c,
+        visit_count: Number(c.visit_count),
+        total_spent: Number(c.total_spent),
+        days_since_last_visit: Number(c.days_since_last_visit),
+      }))
+    );
+  };
+
+  const saveOffer = async (
+    offer: Omit<Offer, 'id' | 'restaurant_id' | 'created_at' | 'valid_from'> & { id?: string }
+  ) => {
+    setError(null);
+    if (supabase && staff) {
+      if (offer.id) {
+        const { error: err } = await supabase
+          .from('offers')
+          .update({
+            title: offer.title,
+            description: offer.description,
+            coupon_code: offer.coupon_code.toUpperCase(),
+            discount_percent: offer.discount_percent,
+            min_order_amount: offer.min_order_amount,
+            display_style: offer.display_style,
+            banner_color: offer.banner_color,
+            text_color: offer.text_color,
+            whatsapp_message_template: offer.whatsapp_message_template,
+            show_on_customer_web: offer.show_on_customer_web,
+            active: offer.active,
+            valid_until: offer.valid_until || null,
+          })
+          .eq('id', offer.id)
+          .eq('restaurant_id', staff.restaurant_id);
+        if (err) {
+          setError(formatError(err, 'Only owners can edit offers.'));
+          return;
+        }
+      } else {
+        const { data, error: err } = await supabase
+          .from('offers')
+          .insert({
+            restaurant_id: staff.restaurant_id,
+            title: offer.title,
+            description: offer.description,
+            coupon_code: offer.coupon_code.toUpperCase(),
+            discount_percent: offer.discount_percent,
+            min_order_amount: offer.min_order_amount,
+            display_style: offer.display_style,
+            banner_color: offer.banner_color,
+            text_color: offer.text_color,
+            whatsapp_message_template: offer.whatsapp_message_template,
+            show_on_customer_web: offer.show_on_customer_web,
+            active: offer.active,
+            valid_until: offer.valid_until || null,
+            created_by: staff.user_id,
+          })
+          .select()
+          .single();
+        if (err) {
+          setError(formatError(err, 'Check your offer details and try again.'));
+          return;
+        }
+        setOffers((prev) => [
+          {
+            ...(data as Offer),
+            discount_percent: Number((data as Offer).discount_percent),
+            min_order_amount: Number((data as Offer).min_order_amount),
+          },
+          ...prev,
+        ]);
+        return;
+      }
+    }
+    if (offer.id) {
+      setOffers((prev) =>
+        prev.map((o) =>
+          o.id === offer.id
+            ? { ...o, ...offer, coupon_code: offer.coupon_code.toUpperCase() }
+            : o
+        )
+      );
+    } else {
+      const nowIso = new Date().toISOString();
+      setOffers((prev) => [
+        {
+          ...offer,
+          id: `off-${Date.now()}`,
+          restaurant_id: restaurant.id,
+          coupon_code: offer.coupon_code.toUpperCase(),
+          valid_from: nowIso,
+          created_at: nowIso,
+        },
+        ...prev,
+      ]);
+    }
+  };
+
+  const deleteOffer = async (id: string) => {
+    setError(null);
+    if (supabase && staff) {
+      const { error: err } = await supabase
+        .from('offers')
+        .delete()
+        .eq('id', id)
+        .eq('restaurant_id', staff.restaurant_id);
+      if (err) {
+        setError(formatError(err, 'Could not delete offer. Try pausing it instead.'));
+        return;
+      }
+    }
+    setOffers((prev) => prev.filter((o) => o.id !== id));
+  };
+
+  const toggleOfferActive = async (id: string) => {
+    const target = offers.find((o) => o.id === id);
+    if (!target) return;
+    await saveOffer({
+      id: target.id,
+      title: target.title,
+      description: target.description,
+      coupon_code: target.coupon_code,
+      discount_percent: target.discount_percent,
+      min_order_amount: target.min_order_amount,
+      display_style: target.display_style,
+      banner_color: target.banner_color,
+      text_color: target.text_color,
+      whatsapp_message_template: target.whatsapp_message_template,
+      show_on_customer_web: target.show_on_customer_web,
+      active: !target.active,
+      valid_until: target.valid_until,
+    });
+  };
+
+  const logOfferDispatch = async (payload: {
+    offer_id: string | null;
+    customer_id: string;
+    whatsapp_number: string;
+    dispatch_type: 'offer' | 'winback_reminder';
+    coupon_code: string | null;
+    message_text: string;
+  }) => {
+    const nowIso = new Date().toISOString();
+    if (supabase && staff) {
+      const { data, error: err } = await supabase
+        .from('offer_dispatches')
+        .insert({
+          restaurant_id: staff.restaurant_id,
+          offer_id: payload.offer_id,
+          customer_id: payload.customer_id,
+          whatsapp_number: payload.whatsapp_number,
+          dispatch_type: payload.dispatch_type,
+          coupon_code: payload.coupon_code,
+          message_text: payload.message_text,
+          channel: 'whatsapp_link',
+          status: 'opened',
+          sent_by: staff.user_id,
+        })
+        .select()
+        .single();
+      if (!err && data) {
+        setDispatches((prev) => [data as OfferDispatch, ...prev]);
+      }
+    } else {
+      setDispatches((prev) => [
+        {
+          id: `disp-${Date.now()}`,
+          restaurant_id: restaurant.id,
+          offer_id: payload.offer_id,
+          customer_id: payload.customer_id,
+          whatsapp_number: payload.whatsapp_number,
+          dispatch_type: payload.dispatch_type,
+          coupon_code: payload.coupon_code,
+          message_text: payload.message_text,
+          channel: 'whatsapp_link',
+          status: 'opened',
+          created_at: nowIso,
+        },
+        ...prev,
+      ]);
+    }
+
+    if (payload.dispatch_type === 'winback_reminder') {
+      setCustomers((prev) =>
+        prev.map((c) =>
+          c.customer_id === payload.customer_id
+            ? { ...c, last_reminder_sent_at: nowIso }
+            : c
+        )
+      );
+    }
+  };
+
+  const savePrivacyPolicy = async (
+    patch: Pick<PrivacyPolicy, 'title' | 'version' | 'content_markdown' | 'effective_date'>
+  ) => {
+    setError(null);
+    if (supabase && staff) {
+      const { data, error: err } = await supabase
+        .from('privacy_policies')
+        .upsert(
+          {
+            restaurant_id: staff.restaurant_id,
+            title: patch.title.trim(),
+            version: patch.version.trim() || '1.0',
+            content_markdown: patch.content_markdown,
+            effective_date: patch.effective_date,
+            updated_by: staff.user_id,
+          },
+          { onConflict: 'restaurant_id' }
+        )
+        .select()
+        .single();
+      if (err) {
+        setError(formatError(err, 'Only restaurant owners can update the privacy policy.'));
+        return;
+      }
+      setPrivacyPolicy(data as PrivacyPolicy);
+      return;
+    }
+    setPrivacyPolicy((prev) => ({
+      ...prev,
+      ...patch,
+      updated_at: new Date().toISOString(),
+    }));
+  };
+
   return (
     <AppContext.Provider
       value={{
@@ -796,6 +1130,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         orders,
         requests,
         complaints,
+        offers,
+        dispatches,
+        customers,
+        privacyPolicy,
         soundEnabled,
         setSoundEnabled,
         signInWithPassword,
@@ -817,6 +1155,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         addTable,
         deleteTable,
         updateRestaurantSettings,
+        saveOffer,
+        deleteOffer,
+        toggleOfferActive,
+        logOfferDispatch,
+        savePrivacyPolicy,
+        refreshCustomers,
       }}
     >
       {children}
