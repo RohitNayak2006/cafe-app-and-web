@@ -40,6 +40,7 @@ interface AppContextValue {
   error: string | null;
   clearError: () => void;
   staff: StaffMember | null;
+  needsPasswordReset: boolean;
   restaurant: Restaurant;
   tables: CafeTable[];
   menuItems: MenuItem[];
@@ -49,6 +50,8 @@ interface AppContextValue {
   soundEnabled: boolean;
   setSoundEnabled: (v: boolean) => void;
   signInWithPassword: (email: string, password: string) => Promise<void>;
+  registerStaffWithSetupCode: (fullName: string, email: string, role: StaffRole, setupPassword: string) => Promise<'reset_required' | 'confirm_email'>;
+  completeMandatoryPasswordReset: (newPassword: string) => Promise<void>;
   signInDemoRole: (role: StaffRole) => void;
   signOut: () => Promise<void>;
   updateOrderStatus: (orderId: string, status: OrderStatus) => Promise<void>;
@@ -93,6 +96,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [soundEnabled, setSoundEnabled] = useState(true);
+  const [needsPasswordReset, setNeedsPasswordReset] = useState(false);
   const [staff, setStaff] = useState<StaffMember | null>(() => {
     const savedRole = sessionStorage.getItem('cafeops_demo_role') as StaffRole | null;
     if (isDemoMode && savedRole) {
@@ -199,27 +203,40 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   }, []);
 
-  // Restore Supabase auth session on load
+  // Restore Supabase auth session on load (and finish pending staff onboarding / reset check)
   useEffect(() => {
     if (!supabase) return;
     let mounted = true;
     (async () => {
       const { data } = await supabase.auth.getSession();
-      if (!data.session?.user || !mounted) return;
-      const { data: staffRow, error: staffErr } = await supabase
+      const user = data.session?.user;
+      if (!user || !mounted) return;
+      let { data: staffRow } = await supabase
         .from('staff')
         .select('*')
-        .eq('user_id', data.session.user.id)
+        .eq('user_id', user.id)
         .eq('active', true)
-        .single();
-      if (staffErr || !staffRow || !mounted) return;
+        .maybeSingle();
+
+      if (!staffRow && user.user_metadata?.pending_setup_code) {
+        const { data: linked } = await supabase.rpc('register_staff_account', {
+          p_restaurant_id: user.user_metadata.pending_restaurant_id || restaurant.id,
+          p_full_name: user.user_metadata.full_name || '',
+          p_role: user.user_metadata.role || 'waiter',
+          p_setup_code: user.user_metadata.pending_setup_code,
+        });
+        if (linked) staffRow = linked;
+      }
+
+      if (!staffRow || !mounted) return;
       setStaff(staffRow as StaffMember);
+      setNeedsPasswordReset(Boolean(user.user_metadata?.must_reset_password));
       await loadSupabaseRestaurantData(staffRow.restaurant_id);
     })();
     return () => {
       mounted = false;
     };
-  }, [loadSupabaseRestaurantData]);
+  }, [loadSupabaseRestaurantData, restaurant.id]);
 
   // Realtime subscriptions on orders, service_requests, complaints
   useEffect(() => {
@@ -273,19 +290,35 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (authErr || !data.user) {
         throw new Error(authErr?.message || 'Sign in failed. Check your email and password and try again.');
       }
-      const { data: staffRow, error: staffErr } = await supabase
+      let { data: staffRow } = await supabase
         .from('staff')
         .select('*')
         .eq('user_id', data.user.id)
         .eq('active', true)
-        .single();
-      if (staffErr || !staffRow) {
+        .maybeSingle();
+
+      if (!staffRow && data.user.user_metadata?.pending_setup_code) {
+        const { data: linked, error: linkErr } = await supabase.rpc('register_staff_account', {
+          p_restaurant_id: data.user.user_metadata.pending_restaurant_id || restaurant.id,
+          p_full_name: data.user.user_metadata.full_name || '',
+          p_role: data.user.user_metadata.role || 'waiter',
+          p_setup_code: data.user.user_metadata.pending_setup_code,
+        });
+        if (linkErr) {
+          await supabase.auth.signOut();
+          throw new Error(linkErr.message);
+        }
+        staffRow = linked;
+      }
+
+      if (!staffRow) {
         await supabase.auth.signOut();
         throw new Error(
-          'Your account is not linked to an active staff role. Ask the restaurant owner to add your user ID in the staff table.'
+          'Your account is not linked to an active staff role. Switch to Staff Register and enter your setup passcode.'
         );
       }
       setStaff(staffRow as StaffMember);
+      setNeedsPasswordReset(Boolean(data.user.user_metadata?.must_reset_password));
       await loadSupabaseRestaurantData(staffRow.restaurant_id);
     } catch (err) {
       setError(formatError(err));
@@ -293,6 +326,112 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     } finally {
       setLoading(false);
     }
+  };
+
+  const registerStaffWithSetupCode = async (
+    fullName: string,
+    email: string,
+    role: StaffRole,
+    setupPassword: string
+  ): Promise<'reset_required' | 'confirm_email'> => {
+    setError(null);
+    if (!supabase) {
+      throw new Error(
+        'Supabase is not configured in .env yet. Copy .env.example to .env with your shared project URL and key.'
+      );
+    }
+    setLoading(true);
+    try {
+      const cleanEmail = email.trim().toLowerCase();
+      const { data: signUpData, error: signUpErr } = await supabase.auth.signUp({
+        email: cleanEmail,
+        password: setupPassword,
+        options: {
+          emailRedirectTo: window.location.origin,
+          data: {
+            full_name: fullName.trim(),
+            role,
+            must_reset_password: true,
+            pending_restaurant_id: restaurant.id,
+          },
+        },
+      });
+
+      if (signUpErr) {
+        // If user already exists with the temporary setup password, try signing in directly
+        if (signUpErr.message.toLowerCase().includes('already registered')) {
+          const { data: signInData, error: signInErr } = await supabase.auth.signInWithPassword({
+            email: cleanEmail,
+            password: setupPassword,
+          });
+          if (signInErr || !signInData.user) {
+            throw new Error(
+              'That email is already registered. Switch to Sign In and enter your personal password.'
+            );
+          }
+          const { data: linked, error: linkErr } = await supabase.rpc('register_staff_account', {
+            p_restaurant_id: restaurant.id,
+            p_full_name: fullName.trim(),
+            p_role: role,
+            p_setup_code: setupPassword,
+          });
+          if (linkErr) {
+            await supabase.auth.signOut();
+            throw new Error(linkErr.message);
+          }
+          setStaff(linked as StaffMember);
+          setNeedsPasswordReset(true);
+          await loadSupabaseRestaurantData((linked as StaffMember).restaurant_id);
+          return 'reset_required';
+        }
+        throw new Error(signUpErr.message);
+      }
+
+      if (!signUpData.session) {
+        // Store code ONLY until first login when Confirm Email is ON in Supabase Auth
+        return 'confirm_email';
+      }
+
+      const { data: linked, error: linkErr } = await supabase.rpc('register_staff_account', {
+        p_restaurant_id: restaurant.id,
+        p_full_name: fullName.trim(),
+        p_role: role,
+        p_setup_code: setupPassword,
+      });
+
+      if (linkErr) {
+        await supabase.auth.signOut();
+        throw new Error(linkErr.message);
+      }
+
+      setStaff(linked as StaffMember);
+      setNeedsPasswordReset(true);
+      await loadSupabaseRestaurantData((linked as StaffMember).restaurant_id);
+      return 'reset_required';
+    } catch (err) {
+      const msg = formatError(err);
+      setError(msg);
+      throw new Error(msg);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const completeMandatoryPasswordReset = async (newPassword: string) => {
+    if (!supabase) {
+      setNeedsPasswordReset(false);
+      return;
+    }
+    const { error: updateErr } = await supabase.auth.updateUser({
+      password: newPassword,
+      data: {
+        must_reset_password: false,
+      },
+    });
+    if (updateErr) {
+      throw new Error(`${updateErr.message} Choose a different password and try again.`);
+    }
+    setNeedsPasswordReset(false);
   };
 
   const signInDemoRole = (role: StaffRole) => {
@@ -308,6 +447,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       await supabase.auth.signOut();
     }
     sessionStorage.removeItem('cafeops_demo_role');
+    setNeedsPasswordReset(false);
     setStaff(null);
   };
 
@@ -649,6 +789,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         error,
         clearError: () => setError(null),
         staff,
+        needsPasswordReset,
         restaurant,
         tables,
         menuItems,
@@ -658,6 +799,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         soundEnabled,
         setSoundEnabled,
         signInWithPassword,
+        registerStaffWithSetupCode,
+        completeMandatoryPasswordReset,
         signInDemoRole,
         signOut,
         updateOrderStatus,

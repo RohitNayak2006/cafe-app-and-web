@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { AppProvider, useApp } from './context/AppContext';
 import { LoginScreen } from './components/LoginScreen';
+import { ForcePasswordResetModal } from './components/ForcePasswordResetModal';
 import { LiveOrdersView } from './components/LiveOrdersView';
 import { PaymentsView } from './components/PaymentsView';
 import { RequestsComplaintsView } from './components/RequestsComplaintsView';
@@ -34,7 +35,7 @@ const NAV_ITEMS: { key: AppTab; label: string; icon: React.ReactNode; roles: Sta
 ];
 
 const DashboardShell: React.FC = () => {
-  const { staff, restaurant, orders, requests, complaints, signOut, error, clearError, isDemoMode } = useApp();
+  const { staff, needsPasswordReset, restaurant, orders, requests, complaints, signOut, error, clearError, isDemoMode } = useApp();
   const allowedTabs = useMemo(
     () => NAV_ITEMS.filter((item) => staff && item.roles.includes(staff.role)),
     [staff]
@@ -168,6 +169,8 @@ const DashboardShell: React.FC = () => {
           {currentTab === 'sales' && <DailySalesView />}
           {currentTab === 'settings' && <SettingsView />}
         </main>
+
+        {needsPasswordReset && <ForcePasswordResetModal />}
 
         {/* Mobile Bottom Tab Bar */}
         <nav className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-white border-t border-stone-200 flex overflow-x-auto no-print">

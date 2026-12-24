@@ -130,7 +130,7 @@ export function AuthOtpModal({
       await authService.sendEmailOtp(cleanEmail, tab === 'register');
       setStep('otp');
       setInfoMessage(
-        `We sent a 6-digit verification code to ${cleanEmail}. Check your inbox or spam folder.`
+        `We sent a verification code to ${cleanEmail}. Check your inbox or spam folder.`
       );
     } catch (err) {
       setError(toActionableError(err, 'sending verification OTP'));
@@ -145,7 +145,7 @@ export function AuthOtpModal({
     setBusy(true);
     try {
       await authService.sendEmailOtp(email.trim().toLowerCase(), tab === 'register');
-      setInfoMessage(`A fresh 6-digit code was sent to ${email.trim().toLowerCase()}.`);
+      setInfoMessage(`A fresh verification code was sent to ${email.trim().toLowerCase()}.`);
     } catch (err) {
       setError(toActionableError(err, 'resending verification OTP'));
     } finally {
@@ -478,7 +478,7 @@ export function AuthOtpModal({
                 htmlFor="auth-otp-code"
                 className="mb-1 block text-xs font-semibold text-[#6E5849]"
               >
-                6-Digit Email OTP Code
+                Email OTP Code (6–8 digits)
               </label>
               <div className="relative">
                 <KeyRound
@@ -490,13 +490,17 @@ export function AuthOtpModal({
                   type="text"
                   inputMode="numeric"
                   autoComplete="one-time-code"
+                  maxLength={8}
                   required
                   value={otpToken}
-                  onChange={(e) => setOtpToken(e.target.value)}
-                  placeholder="Enter 6-digit code"
+                  onChange={(e) => setOtpToken(e.target.value.replace(/\D/g, ''))}
+                  placeholder="Enter OTP code"
                   className="min-h-[48px] w-full rounded-xl border border-[#E8DDD0] bg-white py-2.5 pl-10 pr-3.5 text-base font-bold tracking-[0.25em] text-[#2A1B12] placeholder:tracking-normal placeholder:font-normal placeholder:text-[#9A8577] focus:border-[#5C3A21] focus:outline-none"
                 />
               </div>
+              <p className="mt-1.5 text-[11px] leading-snug text-[#6E5849]">
+                Received a sign-in link instead of digits? Ask the cafe admin to set Supabase Email Templates (<em>Magic Link</em> &amp; <em>Confirm Signup</em>) to display <code className="rounded bg-[#EFE5D8] px-1">{'{{ .Token }}'}</code>.
+              </p>
             </div>
 
             <button

@@ -137,7 +137,7 @@ export function toActionableError(err: unknown, context?: string): ActionableErr
   ) {
     return {
       title: 'Verification Code Issue',
-      whatWentWrong: "That 6-digit verification code didn't match or has expired.",
+      whatWentWrong: "That verification code didn't match or has expired.",
       whatToDoNext:
         "Check your inbox for the latest code or tap 'Resend OTP' to get a fresh one.",
       code: 'INVALID_OTP',

@@ -7,6 +7,13 @@ import type {
 } from '../types/database';
 import type { CustomerAccountSnapshot } from '../types/domain';
 
+function getSafeRedirectOrigin(): string | undefined {
+  if (typeof window === 'undefined') return undefined;
+  const origin = window.location.origin;
+  if (!origin || origin === 'null') return undefined;
+  return origin;
+}
+
 export async function sendEmailOtp(
   email: string,
   shouldCreateUser: boolean
@@ -17,10 +24,14 @@ export async function sendEmailOtp(
     throw new Error('Please enter a valid email address to receive your OTP code.');
   }
 
+  // Note: Supabase decides link vs numeric code based on its Email Template:
+  // using {{ .Token }} in Supabase Auth -> Email Templates sends a numeric OTP code.
+  // Passing emailRedirectTo ensures no link ever falls back to localhost:3000.
   const { error } = await client.auth.signInWithOtp({
     email: normalizedEmail,
     options: {
       shouldCreateUser,
+      emailRedirectTo: getSafeRedirectOrigin(),
     },
   });
 
@@ -36,10 +47,12 @@ export async function verifyEmailOtp(
 ) {
   const client = requireSupabase();
   const normalizedEmail = email.trim().toLowerCase();
-  const cleanToken = token.trim();
+  const cleanToken = token.replace(/\D/g, '');
 
-  if (!cleanToken) {
-    throw new Error('INVALID_OTP: Enter the 6-digit verification code sent to your email.');
+  if (cleanToken.length < 6 || cleanToken.length > 8) {
+    throw new Error(
+      'INVALID_OTP: Enter the 6 to 8 digit verification code sent to your email.'
+    );
   }
 
   const { data, error } = await client.auth.verifyOtp({
