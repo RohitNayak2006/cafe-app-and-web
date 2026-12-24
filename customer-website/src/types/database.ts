@@ -86,7 +86,42 @@ export interface CustomerRow {
   email: string;
   whatsapp_number: string | null;
   coupon_claimed: boolean;
+  privacy_policy_accepted_at?: string | null;
+  privacy_policy_version?: string | null;
+  whatsapp_marketing_opt_in?: boolean;
   created_at: string;
+  updated_at: string;
+}
+
+export type OfferDisplayStyle = 'banner' | 'popup' | 'corner_toast' | 'menu_card';
+
+export interface OfferRow {
+  id: string;
+  restaurant_id: string;
+  title: string;
+  description: string;
+  coupon_code: string;
+  discount_percent: number;
+  min_order_amount: number;
+  display_style: OfferDisplayStyle;
+  banner_color: string;
+  text_color: string;
+  whatsapp_message_template: string;
+  show_on_customer_web: boolean;
+  active: boolean;
+  valid_from: string;
+  valid_until: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface PrivacyPolicyRow {
+  id: string;
+  restaurant_id: string;
+  version: string;
+  title: string;
+  content_markdown: string;
+  effective_date: string;
   updated_at: string;
 }
 

@@ -177,6 +177,7 @@ test.describe('Bocca Cafe Customer Website E2E', () => {
     await authDialog.locator('#auth-phone').fill('9876543210');
     await authDialog.locator('#auth-email').fill('aarav@gmail.com');
     await authDialog.locator('#auth-whatsapp').fill('9876543210');
+    await authDialog.locator('#auth-privacy-checkbox').check();
     await authDialog
       .getByRole('button', { name: /Send Email OTP & Continue/i })
       .click();
@@ -222,6 +223,7 @@ test.describe('Bocca Cafe Customer Website E2E', () => {
     await authDialog2.locator('#auth-phone').fill('9876500001');
     await authDialog2.locator('#auth-email').fill('priya@gmail.com');
     await authDialog2.locator('#auth-whatsapp').fill('abc');
+    await authDialog2.locator('#auth-privacy-checkbox').check();
     await authDialog2
       .getByRole('button', { name: /Send Email OTP & Continue/i })
       .click();
@@ -537,6 +539,7 @@ test.describe('Bocca Cafe Customer Website E2E', () => {
     await authDialog.locator('#auth-name').fill('Sana Mohanty');
     await authDialog.locator('#auth-phone').fill('9876511111');
     await authDialog.locator('#auth-email').fill('sana@gmail.com');
+    await authDialog.locator('#auth-privacy-checkbox').check();
     await authDialog
       .getByRole('button', { name: /Send Email OTP & Continue/i })
       .click();

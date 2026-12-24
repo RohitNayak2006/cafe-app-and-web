@@ -5,16 +5,23 @@ import {
   KeyRound,
   Mail,
   Phone,
+  ShieldCheck,
   Sparkles,
   User,
   X,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { useCart } from '../context/CartContext';
 import { toActionableError } from '../lib/errors';
 import { normalizePhone } from '../lib/phone';
 import { isSupabaseConfigured } from '../lib/supabase';
 import * as authService from '../services/authService';
-import type { ActionableError } from '../types/domain';
+import {
+  fetchPrivacyPolicy,
+  recordPrivacyConsent,
+} from '../services/offersService';
+import type { PrivacyPolicyRow } from '../types/database';
+import { DEFAULT_RESTAURANT_ID, type ActionableError } from '../types/domain';
 import { ErrorBanner } from './ErrorBanner';
 
 export interface AuthOtpModalProps {
@@ -38,6 +45,7 @@ export function AuthOtpModal({
   subtitle = 'Quick email OTP verification — no passwords to remember.',
 }: AuthOtpModalProps) {
   const { user, customer, refreshProfile } = useAuth();
+  const { activeTable } = useCart();
 
   const [tab, setTab] = useState<ModalTab>(initialTab);
   const [step, setStep] = useState<ModalStep>('form');
@@ -47,6 +55,10 @@ export function AuthOtpModal({
   const [email, setEmail] = useState('');
   const [whatsappNumber, setWhatsappNumber] = useState('');
   const [otpToken, setOtpToken] = useState('');
+  const [acceptedPrivacy, setAcceptedPrivacy] = useState(false);
+  const [whatsappOptIn, setWhatsappOptIn] = useState(true);
+  const [policy, setPolicy] = useState<PrivacyPolicyRow | null>(null);
+  const [showPolicyViewer, setShowPolicyViewer] = useState(false);
 
   const [busy, setBusy] = useState(false);
   const [infoMessage, setInfoMessage] = useState<string | null>(null);
@@ -61,6 +73,14 @@ export function AuthOtpModal({
     setError(null);
     setInfoMessage(null);
     setOtpToken('');
+    setShowPolicyViewer(false);
+
+    if (isSupabaseConfigured) {
+      const restId = activeTable?.restaurantId || DEFAULT_RESTAURANT_ID;
+      void fetchPrivacyPolicy(restId).then((loaded) => {
+        if (loaded) setPolicy(loaded);
+      });
+    }
 
     if (user && !customer) {
       setTab('register');
@@ -107,6 +127,16 @@ export function AuthOtpModal({
           title: 'Name Required',
           whatWentWrong: 'Please enter your full name.',
           whatToDoNext: 'Type your name so our staff knows who to call for your order.',
+        });
+        return;
+      }
+
+      if (!acceptedPrivacy) {
+        setError({
+          title: 'Privacy Policy Agreement Required',
+          whatWentWrong: 'Please accept the store Privacy Policy before registering.',
+          whatToDoNext:
+            'Tick the Privacy Policy checkbox below (tap "View Privacy Policy" to read it) and try again.',
         });
         return;
       }
@@ -197,6 +227,10 @@ export function AuthOtpModal({
         cleanEmail,
         whatsappNumber.trim() || null
       );
+      await recordPrivacyConsent(
+        policy?.version || '1.0',
+        Boolean(whatsappNumber.trim() && whatsappOptIn)
+      ).catch(() => undefined);
       await refreshProfile();
       onSuccess?.();
       onClose();
@@ -229,6 +263,10 @@ export function AuthOtpModal({
         activeEmail,
         whatsappNumber.trim() || null
       );
+      await recordPrivacyConsent(
+        policy?.version || '1.0',
+        Boolean(whatsappNumber.trim() && whatsappOptIn)
+      ).catch(() => undefined);
       await refreshProfile();
       onSuccess?.();
       onClose();
@@ -435,26 +473,64 @@ export function AuthOtpModal({
             </div>
 
             {tab === 'register' ? (
-              <div>
-                <label
-                  htmlFor="auth-whatsapp"
-                  className="mb-1 block text-xs font-semibold text-[#6E5849]"
-                >
-                  WhatsApp Number (Optional — 15% Welcome Coupon)
-                </label>
-                <div className="relative">
-                  <Sparkles
-                    className="pointer-events-none absolute left-3.5 top-3.5 h-4 w-4 text-[#D97706]"
-                    aria-hidden="true"
-                  />
-                  <input
-                    id="auth-whatsapp"
-                    type="tel"
-                    value={whatsappNumber}
-                    onChange={(e) => setWhatsappNumber(e.target.value)}
-                    placeholder="Optional e.g. 9876543210"
-                    className="min-h-[44px] w-full rounded-xl border border-[#E8DDD0] bg-white py-2.5 pl-10 pr-3.5 text-sm text-[#2A1B12] placeholder:text-[#9A8577] focus:border-[#5C3A21] focus:outline-none"
-                  />
+              <div className="space-y-3">
+                <div>
+                  <label
+                    htmlFor="auth-whatsapp"
+                    className="mb-1 block text-xs font-semibold text-[#6E5849]"
+                  >
+                    WhatsApp Number (Optional — 15% Welcome Coupon)
+                  </label>
+                  <div className="relative">
+                    <Sparkles
+                      className="pointer-events-none absolute left-3.5 top-3.5 h-4 w-4 text-[#D97706]"
+                      aria-hidden="true"
+                    />
+                    <input
+                      id="auth-whatsapp"
+                      type="tel"
+                      value={whatsappNumber}
+                      onChange={(e) => setWhatsappNumber(e.target.value)}
+                      placeholder="Optional e.g. 9876543210"
+                      className="min-h-[44px] w-full rounded-xl border border-[#E8DDD0] bg-white py-2.5 pl-10 pr-3.5 text-sm text-[#2A1B12] placeholder:text-[#9A8577] focus:border-[#5C3A21] focus:outline-none"
+                    />
+                  </div>
+                </div>
+
+                <div className="space-y-2 rounded-2xl border border-[#E8DDD0] bg-white p-3 text-xs text-[#2A1B12]">
+                  <label className="flex cursor-pointer items-start gap-2.5">
+                    <input
+                      id="auth-privacy-checkbox"
+                      type="checkbox"
+                      checked={acceptedPrivacy}
+                      onChange={(e) => setAcceptedPrivacy(e.target.checked)}
+                      className="mt-0.5 h-4 w-4 shrink-0 accent-[#5C3A21]"
+                    />
+                    <span className="leading-snug">
+                      I agree to the{' '}
+                      <button
+                        type="button"
+                        onClick={() => setShowPolicyViewer(true)}
+                        className="font-bold text-[#5C3A21] underline"
+                      >
+                        Privacy Policy{policy ? ` (v${policy.version})` : ''}
+                      </button>{' '}
+                      for table orders, Email OTP verification, and digital bills. *
+                    </span>
+                  </label>
+
+                  <label className="flex cursor-pointer items-start gap-2.5 text-[#6E5849]">
+                    <input
+                      id="auth-whatsapp-optin"
+                      type="checkbox"
+                      checked={whatsappOptIn}
+                      onChange={(e) => setWhatsappOptIn(e.target.checked)}
+                      className="mt-0.5 h-4 w-4 shrink-0 accent-[#5C3A21]"
+                    />
+                    <span className="leading-snug">
+                      Optional: Send me cafe offers &amp; polite visit reminders on WhatsApp. I can opt out anytime.
+                    </span>
+                  </label>
                 </div>
               </div>
             ) : null}
@@ -622,6 +698,48 @@ export function AuthOtpModal({
           </form>
         )}
       </div>
+
+      {showPolicyViewer ? (
+        <div
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Privacy Policy"
+        >
+          <div className="flex max-h-[85vh] w-full max-w-md flex-col overflow-hidden rounded-3xl bg-white shadow-2xl">
+            <div className="flex items-center justify-between border-b border-[#E8DDD0] bg-[#FAF5EE] px-5 py-3.5">
+              <div className="flex items-center gap-2 text-sm font-extrabold text-[#2A1B12]">
+                <ShieldCheck className="h-4 w-4 text-[#5C3A21]" aria-hidden="true" />
+                <span>{policy?.title || 'Privacy Policy'}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowPolicyViewer(false)}
+                aria-label="Close privacy policy"
+                className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-[#E8DDD0] bg-white text-[#2A1B12]"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="flex-1 overflow-y-auto whitespace-pre-wrap p-5 text-xs leading-relaxed text-[#4B382B]">
+              {policy?.content_markdown ||
+                'We collect only your name, phone, verified email, optional WhatsApp number, and order history to serve your table orders, provide digital bills, and send optional offers if you consent. We never sell your data or store card/UPI PIN details. Reply STOP on WhatsApp or update your Account settings anytime to opt out.'}
+            </div>
+            <div className="border-t border-[#E8DDD0] p-4">
+              <button
+                type="button"
+                onClick={() => {
+                  setAcceptedPrivacy(true);
+                  setShowPolicyViewer(false);
+                }}
+                className="min-h-[44px] w-full rounded-2xl bg-[#5C3A21] px-4 py-2.5 text-sm font-bold text-white"
+              >
+                Accept &amp; Close
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }

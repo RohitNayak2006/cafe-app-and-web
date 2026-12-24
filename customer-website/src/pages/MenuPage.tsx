@@ -12,6 +12,7 @@ import { CartDrawer } from '../components/CartDrawer';
 import { ErrorBanner } from '../components/ErrorBanner';
 import { FloatingCartBar } from '../components/FloatingCartBar';
 import { MenuItemCard } from '../components/MenuItemCard';
+import { OffersInline, OffersOverlays } from '../components/OffersShowcase';
 import { useAuth } from '../context/AuthContext';
 import { useCart } from '../context/CartContext';
 import { toActionableError } from '../lib/errors';
@@ -21,7 +22,11 @@ import {
   fetchRestaurantByIdOrSlug,
   fetchTableByNumber,
 } from '../services/menuService';
-import type { MenuItemRow, RestaurantRow } from '../types/database';
+import {
+  fetchActiveOffers,
+  subscribeActiveOffers,
+} from '../services/offersService';
+import type { MenuItemRow, OfferRow, RestaurantRow } from '../types/database';
 import {
   DEFAULT_RESTAURANT_ID,
   DEFAULT_TABLE_NUMBER,
@@ -62,6 +67,7 @@ export function MenuPage() {
 
   const [restaurant, setRestaurant] = useState<RestaurantRow | null>(null);
   const [menuItems, setMenuItems] = useState<MenuItemRow[]>([]);
+  const [offers, setOffers] = useState<OfferRow[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<ActionableError | null>(null);
 
@@ -90,9 +96,10 @@ export function MenuPage() {
         throw new Error('INVALID_TABLE');
       }
 
-      const [table, items] = await Promise.all([
+      const [table, items, activeOffers] = await Promise.all([
         fetchTableByNumber(rest.id, targetTableNumber),
         fetchMenuItems(rest.id),
+        fetchActiveOffers(rest.id),
       ]);
 
       setActiveTable({
@@ -102,6 +109,7 @@ export function MenuPage() {
         tableLabel: table.label || `Table ${table.table_number}`,
       });
       setMenuItems(items);
+      setOffers(activeOffers);
     } catch (err) {
       setError(toActionableError(err, 'loading cafe menu'));
     } finally {
@@ -117,6 +125,14 @@ export function MenuPage() {
   useEffect(() => {
     void loadMenu();
   }, [loadMenu]);
+
+  // Live Realtime updates whenever the owner creates, edits, or pauses an offer
+  useEffect(() => {
+    if (!restaurant?.id || !isSupabaseConfigured) return;
+    return subscribeActiveOffers(restaurant.id, () => {
+      void fetchActiveOffers(restaurant.id).then(setOffers);
+    });
+  }, [restaurant?.id]);
 
   const todaysSpecials = useMemo(
     () => menuItems.filter((item) => item.todays_special),
@@ -273,6 +289,8 @@ export function MenuPage() {
               ) : null}
             </section>
 
+            <OffersInline offers={offers} currency={currency} placement="banner" />
+
             {todaysSpecials.length > 0 ? (
               <section
                 aria-labelledby="todays-specials-heading"
@@ -314,7 +332,9 @@ export function MenuPage() {
             ) : null}
 
             {sections.length > 0 ? (
-              <div className="sticky top-[61px] z-20 -mx-3 border-y border-[#E8DDD0] bg-[#FAF5EE]/95 px-3 py-2.5 backdrop-blur-md sm:-mx-5 sm:px-5">
+              <>
+                <OffersInline offers={offers} currency={currency} placement="menu_card" />
+                <div className="sticky top-[61px] z-20 -mx-3 border-y border-[#E8DDD0] bg-[#FAF5EE]/95 px-3 py-2.5 backdrop-blur-md sm:-mx-5 sm:px-5">
                 <nav
                   aria-label="Menu sections"
                   className="no-scrollbar flex items-center gap-2 overflow-x-auto"
@@ -356,6 +376,7 @@ export function MenuPage() {
                   })}
                 </nav>
               </div>
+              </>
             ) : null}
 
             {visibleSections.length === 0 ? (
@@ -408,6 +429,12 @@ export function MenuPage() {
           </>
         ) : null}
       </main>
+
+      <OffersOverlays
+        offers={offers}
+        currency={currency}
+        hasCartItems={itemCount > 0}
+      />
 
       <FloatingCartBar
         onViewCart={() => setCartOpen(true)}
