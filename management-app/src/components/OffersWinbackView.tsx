@@ -82,6 +82,13 @@ export const OffersWinbackView: React.FC = () => {
   const [subTab, setSubTab] = useState<'offers' | 'winback' | 'privacy'>('offers');
   const [editing, setEditing] = useState<typeof EMPTY_OFFER | null>(null);
   const [sendOfferTarget, setSendOfferTarget] = useState<Offer | null>(null);
+  const [bulkQueue, setBulkQueue] = useState<{
+    mode: 'offer' | 'winback_reminder';
+    offer: Offer | null;
+    customers: RestaurantCustomer[];
+    index: number;
+    copiedAll: boolean;
+  } | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
 
   // Win-back filter controls (default: regular customers inactive 3–5 days)
@@ -197,6 +204,49 @@ export const OffersWinbackView: React.FC = () => {
       coupon_code: winbackCoupon.trim().toUpperCase(),
       message_text: message,
     });
+  };
+
+  const startSendAllQueue = (
+    mode: 'offer' | 'winback_reminder',
+    list: RestaurantCustomer[],
+    offer: Offer | null
+  ) => {
+    const eligible = list.filter((c) => c.whatsapp_number && c.whatsapp_marketing_opt_in);
+    if (eligible.length === 0) return;
+    setBulkQueue({ mode, offer, customers: eligible, index: 0, copiedAll: false });
+    // Immediately open the FIRST chat directly from this user click gesture
+    if (mode === 'offer' && offer) {
+      void launchWhatsAppOffer(offer, eligible[0]);
+    } else {
+      void launchWinbackReminder(eligible[0]);
+    }
+  };
+
+  const advanceSendAllQueue = () => {
+    if (!bulkQueue) return;
+    const nextIdx = bulkQueue.index + 1;
+    if (nextIdx >= bulkQueue.customers.length) {
+      setBulkQueue(null);
+      return;
+    }
+    const nextCustomer = bulkQueue.customers[nextIdx];
+    setBulkQueue({ ...bulkQueue, index: nextIdx });
+    if (bulkQueue.mode === 'offer' && bulkQueue.offer) {
+      void launchWhatsAppOffer(bulkQueue.offer, nextCustomer);
+    } else {
+      void launchWinbackReminder(nextCustomer);
+    }
+  };
+
+  const copyAllRecipients = async () => {
+    if (!bulkQueue) return;
+    const lines = bulkQueue.customers.map((c) => `${c.name} (${c.whatsapp_number})`);
+    try {
+      await navigator.clipboard.writeText(lines.join('\n'));
+    } catch {
+      // Ignore clipboard failures
+    }
+    setBulkQueue({ ...bulkQueue, copiedAll: true });
   };
 
   const handleSavePolicy = async (e: React.FormEvent) => {
@@ -435,13 +485,25 @@ export const OffersWinbackView: React.FC = () => {
                 </p>
               </div>
             </div>
-            <button
-              type="button"
-              onClick={() => void refreshCustomers()}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white border border-amber-300 text-amber-950 text-xs font-semibold hover:bg-amber-100"
-            >
-              <RefreshCw className="w-3.5 h-3.5" /> Refresh List
-            </button>
+            <div className="flex items-center gap-2">
+              {lapsedRegulars.some((c) => c.whatsapp_number && c.whatsapp_marketing_opt_in) && (
+                <button
+                  type="button"
+                  onClick={() => startSendAllQueue('winback_reminder', lapsedRegulars, null)}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold"
+                >
+                  <MessageCircle className="w-3.5 h-3.5" />
+                  Send All ({lapsedRegulars.filter((c) => c.whatsapp_number && c.whatsapp_marketing_opt_in).length})
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => void refreshCustomers()}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white border border-amber-300 text-amber-950 text-xs font-semibold hover:bg-amber-100"
+              >
+                <RefreshCw className="w-3.5 h-3.5" /> Refresh List
+              </button>
+            </div>
           </div>
 
           {/* Filter & Reminder Coupon Customization */}
@@ -652,18 +714,12 @@ export const OffersWinbackView: React.FC = () => {
               <p className="text-xs text-stone-500">
                 Stored in <code className="bg-stone-100 px-1 rounded">customers.privacy_policy_accepted_at</code>, <code className="bg-stone-100 px-1 rounded">privacy_policy_version</code>, and <code className="bg-stone-100 px-1 rounded">whatsapp_marketing_opt_in</code>. Ready to wire into <code className="bg-stone-100 px-1 rounded">customer-website/</code> whenever approved.
               </p>
-              <div className="p-4 rounded-2xl bg-[#FAF5EE] border border-[#E8DDCF] space-y-2.5 text-xs text-stone-800">
+              <div className="p-4 rounded-2xl bg-[#FAF5EE] border border-[#E8DDCF] space-y-2 text-xs text-stone-800">
                 <label className="flex items-start gap-2.5">
                   <input type="checkbox" readOnly checked className="mt-0.5 accent-[#5C3A21]" />
                   <span>
                     <strong>Required:</strong> I agree to the{' '}
-                    <span className="underline font-semibold">{polTitle} (v{polVersion})</span> for processing my table orders, OTP login, and digital bills.
-                  </span>
-                </label>
-                <label className="flex items-start gap-2.5">
-                  <input type="checkbox" readOnly checked className="mt-0.5 accent-[#5C3A21]" />
-                  <span>
-                    <strong>Optional:</strong> Send me special cafe offers and polite visit reminders on WhatsApp. I can opt out anytime by replying STOP.
+                    <span className="underline font-semibold">{polTitle} (v{polVersion})</span>, including receiving special cafe offers and polite visit reminders on WhatsApp (opt out anytime by replying <strong>STOP</strong>).
                   </span>
                 </label>
               </div>
@@ -901,7 +957,23 @@ export const OffersWinbackView: React.FC = () => {
                 No customers with opted-in WhatsApp numbers yet. Once customers register with a WhatsApp number, they will appear here.
               </div>
             ) : (
-              <div className="space-y-2">
+              <div className="space-y-3">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = sendOfferTarget;
+                    setSendOfferTarget(null);
+                    startSendAllQueue('offer', customers, target);
+                  }}
+                  className="w-full py-3 rounded-2xl bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-bold flex items-center justify-center gap-2 shadow-sm"
+                >
+                  <MessageCircle className="w-4 h-4" />
+                  Send All ({customers.filter((c) => c.whatsapp_number && c.whatsapp_marketing_opt_in).length} Customers)
+                </button>
+                <p className="text-[11px] text-stone-500 text-center">
+                  Opens each WhatsApp chat one-by-one (browser-safe, no popup blocks) and logs every send.
+                </p>
+                <div className="space-y-2">
                 {customers
                   .filter((c) => c.whatsapp_number && c.whatsapp_marketing_opt_in)
                   .map((c) => (
@@ -924,8 +996,71 @@ export const OffersWinbackView: React.FC = () => {
                       </button>
                     </div>
                   ))}
+                </div>
               </div>
             )}
+          </div>
+        </div>
+      )}
+
+      {/* ================================================================= */}
+      {/* MODAL: GUIDED "SEND ALL" MULTI-WHATSAPP QUEUE */}
+      {/* ================================================================= */}
+      {bulkQueue && (
+        <div className="fixed inset-0 z-[60] bg-black/55 flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-4">
+            <div className="flex items-start justify-between">
+              <div>
+                <h3 className="text-lg font-bold text-stone-900">Send All WhatsApp Queue</h3>
+                <p className="text-xs text-stone-500">
+                  Sent {bulkQueue.index + 1} of {bulkQueue.customers.length} customers
+                </p>
+              </div>
+              <button onClick={() => setBulkQueue(null)} className="p-1 text-stone-400">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="h-2.5 bg-stone-100 rounded-full overflow-hidden">
+              <div
+                className="h-full bg-emerald-600 transition-all"
+                style={{ width: `${Math.round(((bulkQueue.index + 1) / bulkQueue.customers.length) * 100)}%` }}
+              />
+            </div>
+
+            <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-950 space-y-1">
+              <div className="font-bold">
+                Current chat opened: {bulkQueue.customers[bulkQueue.index]?.name}
+              </div>
+              <div className="font-mono text-emerald-800">
+                {bulkQueue.customers[bulkQueue.index]?.whatsapp_number}
+              </div>
+              <p className="text-emerald-900 pt-1">
+                Press Send inside WhatsApp, then return here and tap <strong>Next Customer</strong> to continue automatically.
+              </p>
+            </div>
+
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={advanceSendAllQueue}
+                className="flex-1 py-3 rounded-2xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-sm"
+              >
+                {bulkQueue.index + 1 < bulkQueue.customers.length
+                  ? `Next Customer (${bulkQueue.index + 2}/${bulkQueue.customers.length})`
+                  : 'Finish Queue'}
+              </button>
+              <button
+                type="button"
+                onClick={() => void copyAllRecipients()}
+                className="py-3 px-3.5 rounded-2xl border border-stone-300 text-xs font-bold text-stone-700 hover:bg-stone-50"
+              >
+                {bulkQueue.copiedAll ? 'Copied!' : 'Copy List'}
+              </button>
+            </div>
+            <p className="text-[10px] text-stone-500 text-center">
+              Tip: Plug Meta WhatsApp Cloud API keys into <code>supabase/functions/send-whatsapp</code> later for 100% background bulk delivery without opening tabs.
+            </p>
           </div>
         </div>
       )}

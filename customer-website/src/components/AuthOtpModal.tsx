@@ -56,7 +56,6 @@ export function AuthOtpModal({
   const [whatsappNumber, setWhatsappNumber] = useState('');
   const [otpToken, setOtpToken] = useState('');
   const [acceptedPrivacy, setAcceptedPrivacy] = useState(false);
-  const [whatsappOptIn, setWhatsappOptIn] = useState(true);
   const [policy, setPolicy] = useState<PrivacyPolicyRow | null>(null);
   const [showPolicyViewer, setShowPolicyViewer] = useState(false);
 
@@ -228,8 +227,8 @@ export function AuthOtpModal({
         whatsappNumber.trim() || null
       );
       await recordPrivacyConsent(
-        policy?.version || '1.0',
-        Boolean(whatsappNumber.trim() && whatsappOptIn)
+        policy?.version || '1.1',
+        Boolean(whatsappNumber.trim())
       ).catch(() => undefined);
       await refreshProfile();
       onSuccess?.();
@@ -264,8 +263,8 @@ export function AuthOtpModal({
         whatsappNumber.trim() || null
       );
       await recordPrivacyConsent(
-        policy?.version || '1.0',
-        Boolean(whatsappNumber.trim() && whatsappOptIn)
+        policy?.version || '1.1',
+        Boolean(whatsappNumber.trim())
       ).catch(() => undefined);
       await refreshProfile();
       onSuccess?.();
@@ -497,7 +496,7 @@ export function AuthOtpModal({
                   </div>
                 </div>
 
-                <div className="space-y-2 rounded-2xl border border-[#E8DDD0] bg-white p-3 text-xs text-[#2A1B12]">
+                <div className="rounded-2xl border border-[#E8DDD0] bg-white p-3 text-xs text-[#2A1B12]">
                   <label className="flex cursor-pointer items-start gap-2.5">
                     <input
                       id="auth-privacy-checkbox"
@@ -513,22 +512,9 @@ export function AuthOtpModal({
                         onClick={() => setShowPolicyViewer(true)}
                         className="font-bold text-[#5C3A21] underline"
                       >
-                        Privacy Policy{policy ? ` (v${policy.version})` : ''}
-                      </button>{' '}
-                      for table orders, Email OTP verification, and digital bills. *
-                    </span>
-                  </label>
-
-                  <label className="flex cursor-pointer items-start gap-2.5 text-[#6E5849]">
-                    <input
-                      id="auth-whatsapp-optin"
-                      type="checkbox"
-                      checked={whatsappOptIn}
-                      onChange={(e) => setWhatsappOptIn(e.target.checked)}
-                      className="mt-0.5 h-4 w-4 shrink-0 accent-[#5C3A21]"
-                    />
-                    <span className="leading-snug">
-                      Optional: Send me cafe offers &amp; polite visit reminders on WhatsApp. I can opt out anytime.
+                        Privacy Policy{policy ? ` (v${policy.version})` : ' (v1.1)'}
+                      </button>
+                      , including receiving special cafe offers and polite visit reminders on WhatsApp (opt out anytime by replying <strong>STOP</strong>). *
                     </span>
                   </label>
                 </div>

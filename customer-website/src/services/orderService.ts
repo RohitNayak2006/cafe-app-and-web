@@ -20,6 +20,7 @@ export interface PlaceOrderParams {
   paymentMethod: PaymentMethod;
   kitchenNote?: string | null;
   applyCoupon?: boolean;
+  promoCode?: string | null;
 }
 
 function normalizeOrder(row: OrderRow): OrderRow {
@@ -49,6 +50,7 @@ export async function placeOrder(params: PlaceOrderParams): Promise<OrderRow> {
     p_payment_method: params.paymentMethod,
     p_kitchen_note: params.kitchenNote?.trim() || null,
     p_apply_coupon: params.applyCoupon ?? true,
+    p_promo_code: params.promoCode?.trim().toUpperCase() || null,
   });
 
   if (error) {

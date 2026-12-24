@@ -316,7 +316,7 @@ export const initialCustomers: RestaurantCustomer[] = [
 
 export const initialPrivacyPolicy: PrivacyPolicy = {
   restaurant_id: BOCCA_RESTAURANT_ID,
-  version: '1.0',
+  version: '1.1',
   title: 'Bocca Cafe — Privacy Policy & Data Protection Notice',
   effective_date: '2026-12-24',
   content_markdown: `# Privacy Policy & Data Protection Notice
@@ -328,15 +328,15 @@ We value your privacy and handle your personal data responsibly in line with Ind
 
 ## 1. Information We Collect
 - **Contact Details:** Full name, mobile phone number, and verified email address (used for OTP sign-in and digital bills).
-- **Optional WhatsApp Number:** Only if you choose to share it for welcome coupons, special cafe offers, or polite visit reminders.
+- **WhatsApp Number (if provided):** Used for welcome coupons, special cafe offers, and polite visit reminders.
 - **Order & Support Records:** Table number, items ordered, kitchen notes, order totals, bills, waiter requests, and order-linked complaints.
 
-## 2. How We Use Your Information
+## 2. How We Use Your Information & WhatsApp Communications
 - Prepare and serve your table orders accurately.
 - Verify your identity using passwordless Email OTP.
 - Save digital bills in your account and resolve order feedback or complaints.
-- Apply one-time welcome coupons fairly (preventing duplicate claims on the same WhatsApp number).
-- Send occasional cafe offers or polite reminders **only if you share your WhatsApp number and consent**.
+- Apply welcome coupons and cafe promo codes fairly (preventing duplicate claims on the same WhatsApp number).
+- **WhatsApp Offers & Visit Reminders:** By accepting this Privacy Policy and providing your WhatsApp number, you agree to receive special cafe offers and polite visit reminders from Bocca Cafe on WhatsApp. **You can opt out anytime by replying STOP on WhatsApp or removing your WhatsApp number in Account settings.**
 
 ## 3. Payment Security
 - We **never** store your card numbers, CVV, or UPI PIN.

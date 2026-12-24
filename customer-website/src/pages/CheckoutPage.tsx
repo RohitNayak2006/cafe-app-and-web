@@ -11,7 +11,9 @@ import {
   ShieldCheck,
   Smartphone,
   Sparkles,
+  Tag,
   UtensilsCrossed,
+  X,
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { AuthOtpModal } from '../components/AuthOtpModal';
@@ -23,9 +25,10 @@ import { formatCurrency } from '../lib/currency';
 import { toActionableError } from '../lib/errors';
 import { isSupabaseConfigured } from '../lib/supabase';
 import * as menuService from '../services/menuService';
+import * as offersService from '../services/offersService';
 import * as orderService from '../services/orderService';
 import { placeholderPaymentAdapter } from '../services/payment';
-import type { PaymentMethod } from '../types/database';
+import type { OfferRow, PaymentMethod } from '../types/database';
 import {
   DEFAULT_RESTAURANT_ID,
   DEFAULT_TABLE_NUMBER,
@@ -112,6 +115,24 @@ export function CheckoutPage() {
   const [completionMessage, setCompletionMessage] = useState<string | null>(
     null
   );
+
+  // Promo / Coupon code state
+  const [availableOffers, setAvailableOffers] = useState<OfferRow[]>([]);
+  const [promoInput, setPromoInput] = useState('');
+  const [appliedOffer, setAppliedOffer] = useState<OfferRow | null>(null);
+  const [appliedWelcomeCode, setAppliedWelcomeCode] = useState(false);
+  const [promoError, setPromoError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!isSupabaseConfigured) return;
+    let active = true;
+    void offersService.fetchActiveOffers(restaurantId).then((rows) => {
+      if (active) setAvailableOffers(rows);
+    });
+    return () => {
+      active = false;
+    };
+  }, [restaurantId]);
 
   // Ensure restaurant branding is loaded even on direct /checkout reload
   useEffect(() => {
@@ -208,10 +229,78 @@ export function CheckoutPage() {
 
   const currency = restaurant?.currency || 'INR';
 
+  const effectiveOffer = useMemo(() => {
+    if (!appliedOffer) return null;
+    if (subtotal < appliedOffer.min_order_amount) return null;
+    return appliedOffer;
+  }, [appliedOffer, subtotal]);
+
+  const effectiveWelcomeCoupon = useMemo(() => {
+    if (effectiveOffer) return null;
+    if (appliedWelcomeCode && activeCoupon) return activeCoupon;
+    if (!appliedOffer && activeCoupon) return activeCoupon;
+    return null;
+  }, [effectiveOffer, appliedWelcomeCode, activeCoupon, appliedOffer]);
+
   const discountPreview = useMemo(() => {
-    if (!activeCoupon || subtotal <= 0) return 0;
-    return Math.round(subtotal * Number(activeCoupon.percent)) / 100;
-  }, [activeCoupon, subtotal]);
+    if (subtotal <= 0) return 0;
+    if (effectiveOffer) {
+      return Math.round(subtotal * Number(effectiveOffer.discount_percent)) / 100;
+    }
+    if (effectiveWelcomeCoupon) {
+      return Math.round(subtotal * Number(effectiveWelcomeCoupon.percent)) / 100;
+    }
+    return 0;
+  }, [effectiveOffer, effectiveWelcomeCoupon, subtotal]);
+
+  const appliedCodeLabel = effectiveOffer
+    ? effectiveOffer.coupon_code
+    : effectiveWelcomeCoupon
+      ? effectiveWelcomeCoupon.code
+      : null;
+
+  const handleApplyPromo = (rawCode?: string) => {
+    setPromoError(null);
+    const code = (rawCode ?? promoInput).trim().toUpperCase();
+    if (!code) {
+      setPromoError('Enter a coupon code from the Offers section first.');
+      return;
+    }
+
+    const matchOffer = availableOffers.find(
+      (o) => o.coupon_code.toUpperCase() === code
+    );
+    if (matchOffer) {
+      if (subtotal < matchOffer.min_order_amount) {
+        setPromoError(
+          `Code ${code} requires a minimum order of ${formatCurrency(matchOffer.min_order_amount, currency)}. Add ${formatCurrency(matchOffer.min_order_amount - subtotal, currency)} more to apply.`
+        );
+        return;
+      }
+      setAppliedOffer(matchOffer);
+      setAppliedWelcomeCode(false);
+      setPromoInput(matchOffer.coupon_code);
+      return;
+    }
+
+    if (activeCoupon && activeCoupon.code.toUpperCase() === code) {
+      setAppliedOffer(null);
+      setAppliedWelcomeCode(true);
+      setPromoInput(activeCoupon.code);
+      return;
+    }
+
+    setPromoError(
+      `Code "${code}" is invalid, expired, or already used. Tap the Offers button at the top to see active codes.`
+    );
+  };
+
+  const handleRemovePromo = () => {
+    setAppliedOffer(null);
+    setAppliedWelcomeCode(false);
+    setPromoInput('');
+    setPromoError(null);
+  };
 
   const payablePreview = useMemo(
     () => Math.max(0, Number((subtotal - discountPreview).toFixed(2))),
@@ -339,7 +428,8 @@ export function CheckoutPage() {
         })),
         paymentMethod: selectedMethod,
         kitchenNote: cart.kitchenNote,
-        applyCoupon: true,
+        applyCoupon: !effectiveOffer,
+        promoCode: effectiveOffer ? effectiveOffer.coupon_code : effectiveWelcomeCoupon?.code ?? null,
       });
 
       // Preserve order ID immediately in sessionStorage before payment step
@@ -870,6 +960,72 @@ export function CheckoutPage() {
                 />
               </div>
 
+              {/* Apply Coupon / Offer Code Section */}
+              <div className="mt-4 border-t border-dashed border-[#E8DDD0] pt-4">
+                <label
+                  htmlFor="checkout-promo-code"
+                  className="mb-1.5 flex items-center gap-1.5 text-xs font-bold text-[#2A1B12]"
+                >
+                  <Tag className="h-3.5 w-3.5 text-[#B85D3B]" aria-hidden="true" />
+                  <span>Have a Coupon / Offer Code?</span>
+                </label>
+
+                <div className="flex gap-2">
+                  <input
+                    id="checkout-promo-code"
+                    type="text"
+                    value={promoInput}
+                    onChange={(e) => {
+                      setPromoInput(e.target.value.toUpperCase());
+                      if (promoError) setPromoError(null);
+                    }}
+                    placeholder="Enter code e.g. BOCCAEVE15"
+                    className="min-h-[44px] flex-1 rounded-xl border border-[#E8DDD0] bg-[#FAF5EE] px-3.5 py-2 font-mono text-sm font-bold uppercase text-[#2A1B12] placeholder:font-sans placeholder:font-normal placeholder:normal-case placeholder:text-[#9A8577] focus:border-[#5C3A21] focus:bg-white focus:outline-none"
+                  />
+                  {appliedOffer ? (
+                    <button
+                      type="button"
+                      onClick={handleRemovePromo}
+                      className="inline-flex min-h-[44px] shrink-0 items-center gap-1 rounded-xl border border-[#E8DDD0] bg-white px-3.5 text-xs font-bold text-[#B85D3B] hover:bg-red-50"
+                    >
+                      <X className="h-4 w-4" />
+                      <span>Remove</span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => handleApplyPromo()}
+                      className="min-h-[44px] shrink-0 rounded-xl bg-[#5C3A21] px-4 text-xs font-bold text-white transition hover:bg-[#492D19]"
+                    >
+                      Apply
+                    </button>
+                  )}
+                </div>
+
+                {promoError ? (
+                  <p role="alert" className="mt-1.5 text-xs font-medium text-red-700">
+                    {promoError}
+                  </p>
+                ) : null}
+
+                {availableOffers.length > 0 && !appliedOffer ? (
+                  <div className="mt-2.5 flex flex-wrap gap-1.5">
+                    {availableOffers.map((offer) => (
+                      <button
+                        key={offer.id}
+                        type="button"
+                        onClick={() => handleApplyPromo(offer.coupon_code)}
+                        className="inline-flex min-h-[34px] items-center gap-1.5 rounded-full border border-amber-300 bg-amber-50 px-3 text-[11px] font-bold text-amber-950 transition hover:bg-amber-100"
+                      >
+                        <Gift className="h-3 w-3 text-[#B85D3B]" />
+                        <span>{offer.coupon_code}</span>
+                        <span className="opacity-75">({offer.discount_percent}% off)</span>
+                      </button>
+                    ))}
+                  </div>
+                ) : null}
+              </div>
+
               {/* Coupon & Payable Breakdown */}
               <div className="mt-4 space-y-2 border-t border-dashed border-[#E8DDD0] pt-4 text-sm">
                 <div className="flex items-center justify-between text-[#6E5849]">
@@ -879,7 +1035,7 @@ export function CheckoutPage() {
                   </span>
                 </div>
 
-                {activeCoupon ? (
+                {appliedCodeLabel && discountPreview > 0 ? (
                   <div className="flex items-center justify-between gap-2 rounded-2xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-emerald-900">
                     <div className="flex min-w-0 items-center gap-2">
                       <Gift
@@ -888,10 +1044,12 @@ export function CheckoutPage() {
                       />
                       <div className="min-w-0 text-xs">
                         <span className="font-bold">
-                          {activeCoupon.percent}% WhatsApp Welcome Coupon
+                          {effectiveOffer
+                            ? `${effectiveOffer.discount_percent}% Offer Applied (${effectiveOffer.title})`
+                            : `${effectiveWelcomeCoupon?.percent}% WhatsApp Welcome Coupon`}
                         </span>
                         <span className="ml-1.5 inline-block rounded-md bg-white px-1.5 py-0.5 font-mono text-[11px] font-bold text-emerald-800">
-                          {activeCoupon.code}
+                          {appliedCodeLabel}
                         </span>
                       </div>
                     </div>
