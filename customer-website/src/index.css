@@ -1,0 +1,41 @@
+@import "tailwindcss";
+
+@theme {
+  --color-cafe-primary: #5C3A21;
+  --color-cafe-secondary: #B85D3B;
+  --color-cafe-accent: #D97706;
+  --color-cafe-bg: #FAF5EE;
+  --color-cafe-surface: #FFFFFF;
+  --color-cafe-text: #2A1B12;
+  --color-cafe-muted: #6E5849;
+  --color-cafe-border: #E8DDD0;
+  --font-sans: "Inter", "Plus Jakarta Sans", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-display: "Georgia", "Playfair Display", serif;
+}
+
+@layer base {
+  html,
+  body {
+    max-width: 100%;
+    overflow-x: hidden;
+    background-color: var(--cafe-bg, #FAF5EE);
+    color: var(--cafe-text, #2A1B12);
+    font-family: var(--font-sans);
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  button,
+  a,
+  [role="button"] {
+    touch-action: manipulation;
+  }
+}
+
+/* Smooth scrollbar hiding for horizontal section pills */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}

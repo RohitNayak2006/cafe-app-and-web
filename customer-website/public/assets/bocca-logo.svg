@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" fill="none" role="img" aria-label="Bocca Cafe Logo">
+  <rect width="120" height="120" rx="28" fill="#5C3A21" />
+  <circle cx="60" cy="60" r="46" stroke="#F3E6D6" stroke-width="2" stroke-opacity="0.35" />
+  <path d="M36 52h40v18c0 11.046-8.954 20-20 20s-20-8.954-20-20V52z" fill="#FAF5EE" />
+  <path d="M76 56h7c4.418 0 8 3.582 8 8s-3.582 8-8 8h-7" stroke="#FAF5EE" stroke-width="5" stroke-linecap="round" />
+  <path d="M32 94h48" stroke="#D97706" stroke-width="4" stroke-linecap="round" />
+  <path d="M47 38c0-4 4-6 4-10M57 38c0-4 4-6 4-10M67 38c0-4 4-6 4-10" stroke="#F3E6D6" stroke-width="3" stroke-linecap="round" />
+</svg>

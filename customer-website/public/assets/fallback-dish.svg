@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 240" fill="none" role="img" aria-label="Cafe Dish Placeholder">
+  <rect width="320" height="240" rx="16" fill="#F3E9DC" />
+  <circle cx="160" cy="116" r="58" fill="#FFFFFF" stroke="#DECBB7" stroke-width="3" />
+  <circle cx="160" cy="116" r="42" fill="#FAF5EE" stroke="#E8DDD0" stroke-width="2" stroke-dasharray="6 4" />
+  <path d="M138 112c0-12.15 9.85-22 22-22s22 9.85 22 22h-44z" fill="#B85D3B" fill-opacity="0.85" />
+  <rect x="128" y="116" width="64" height="8" rx="4" fill="#5C3A21" />
+  <path d="M148 80c0-5 5-7 5-12M160 80c0-5 5-7 5-12M172 80c0-5 5-7 5-12" stroke="#B85D3B" stroke-width="3" stroke-linecap="round" />
+  <text x="160" y="198" text-anchor="middle" fill="#6E5849" font-family="system-ui, sans-serif" font-size="13" font-weight="600">Freshly Prepared at Bocca Cafe</text>
+</svg>
