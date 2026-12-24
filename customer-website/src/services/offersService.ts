@@ -1,6 +1,8 @@
 import { supabase } from '../lib/supabase';
 import type { OfferRow, PrivacyPolicyRow } from '../types/database';
 
+let offerSubSeq = 0;
+
 export async function fetchActiveOffers(restaurantId: string): Promise<OfferRow[]> {
   if (!supabase) return [];
   const { data, error } = await supabase
@@ -32,23 +34,31 @@ export function subscribeActiveOffers(
 ): () => void {
   if (!supabase) return () => undefined;
   const client = supabase;
-  const channel = client
-    .channel(`customer-offers-${restaurantId}`)
-    .on(
-      'postgres_changes',
-      {
-        event: '*',
-        schema: 'public',
-        table: 'offers',
-        filter: `restaurant_id=eq.${restaurantId}`,
-      },
-      () => onChange()
-    )
-    .subscribe();
+  // Unique topic per subscriber prevents Supabase JS error when AppHeader & MenuPage
+  // both subscribe to live offers for the same restaurant concurrently.
+  const topic = `customer-offers-${restaurantId}-${++offerSubSeq}-${Math.random().toString(36).slice(2, 7)}`;
 
-  return () => {
-    void client.removeChannel(channel);
-  };
+  try {
+    const channel = client
+      .channel(topic)
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'offers',
+          filter: `restaurant_id=eq.${restaurantId}`,
+        },
+        () => onChange()
+      )
+      .subscribe();
+
+    return () => {
+      void client.removeChannel(channel);
+    };
+  } catch {
+    return () => undefined;
+  }
 }
 
 export async function fetchPrivacyPolicy(
